@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Mic, Square, Play, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react'
-import { evaluateSpeaking, type EvaluationResult, type GeneratedQuestion } from '../services/gemini'
+import { evaluateSpeaking, generateToeicQuestion, type EvaluationResult, type GeneratedQuestion } from '../services/gemini'
 import { useApp } from '../context/AppContext'
 import FeedbackCard from '../components/FeedbackCard'
 import TimerBar from '../components/TimerBar'
@@ -20,22 +20,8 @@ const speakingGroups = [
         colorBg: 'rgba(34,211,238,0.08)',
         hasImage: false,
         questions: [
-            {
-                qNum: 'Q1',
-                prepTime: 45, speakTime: 45,
-                prompt: 'Đọc to đoạn văn sau:',
-                context: `Good morning, and welcome to Channel 7 News. I'm Sarah Mitchell. Our top story tonight: city officials have announced a new public transportation plan that will expand the subway network by three new lines over the next five years. The project is expected to reduce traffic congestion by up to forty percent and create over two thousand new jobs.`,
-                taskDesc: 'Read aloud a news broadcast announcement about a new subway expansion project.',
-                placeholder: 'Bấm Bắt đầu và đọc đoạn văn trên.',
-            },
-            {
-                qNum: 'Q2',
-                prepTime: 45, speakTime: 45,
-                prompt: 'Đọc to đoạn văn sau:',
-                context: `Thank you for calling Meridian Bank. Please listen carefully as our menu options have recently changed. For account balances and recent transactions, press one. For loan and mortgage inquiries, press two. To report a lost or stolen card, press zero to speak with a representative at any time.`,
-                taskDesc: 'Read aloud a bank telephone menu recording.',
-                placeholder: 'Bấm Bắt đầu và đọc đoạn văn trên.',
-            },
+            { qNum: 'Q1', prepTime: 45, speakTime: 45, taskDesc: 'Read a text aloud clearly and naturally.', placeholder: 'Bấm Bắt đầu và đọc đoạn văn trên.' },
+            { qNum: 'Q2', prepTime: 45, speakTime: 45, taskDesc: 'Read a text aloud clearly and naturally.', placeholder: 'Bấm Bắt đầu và đọc đoạn văn trên.' },
         ],
     },
     {
@@ -47,24 +33,8 @@ const speakingGroups = [
         colorBg: 'rgba(139,92,246,0.08)',
         hasImage: true,
         questions: [
-            {
-                qNum: 'Q3',
-                prepTime: 30, speakTime: 45,
-                prompt: 'Mô tả bức ảnh dưới đây chi tiết nhất có thể.',
-                context: '',
-                taskDesc: 'Describe a picture of a workplace scene in detail, including people, actions, objects, and setting.',
-                placeholder: 'Bấm Bắt đầu và mô tả bức ảnh trên.',
-                defaultImageTopic: 'Office meeting room with three colleagues discussing around a conference table with laptops and documents',
-            },
-            {
-                qNum: 'Q4',
-                prepTime: 30, speakTime: 45,
-                prompt: 'Mô tả bức ảnh dưới đây chi tiết nhất có thể.',
-                context: '',
-                taskDesc: 'Describe a picture of an everyday public scene in detail, including people, actions, objects, and setting.',
-                placeholder: 'Bấm Bắt đầu và mô tả bức ảnh trên.',
-                defaultImageTopic: 'Busy coffee shop with customers ordering at the counter, barista making drinks, and people working on laptops',
-            },
+            { qNum: 'Q3', prepTime: 30, speakTime: 45, taskDesc: 'Describe a picture in detail including people, actions, and setting.', placeholder: 'Bấm Bắt đầu và mô tả bức ảnh trên.' },
+            { qNum: 'Q4', prepTime: 30, speakTime: 45, taskDesc: 'Describe a picture in detail including people, actions, and setting.', placeholder: 'Bấm Bắt đầu và mô tả bức ảnh trên.' },
         ],
     },
     {
@@ -76,30 +46,9 @@ const speakingGroups = [
         colorBg: 'rgba(236,72,153,0.08)',
         hasImage: false,
         questions: [
-            {
-                qNum: 'Q5',
-                prepTime: 0, speakTime: 15,
-                prompt: 'Imagine that an English-language magazine is conducting a survey about shopping habits.',
-                context: 'Topic: Shopping Habits\n\nHow often do you go shopping, and what types of stores do you usually visit?',
-                taskDesc: 'Answer a short question about your shopping frequency and preferred store types.',
-                placeholder: 'Bấm Bắt đầu và trả lời câu hỏi.',
-            },
-            {
-                qNum: 'Q6',
-                prepTime: 0, speakTime: 15,
-                prompt: 'Imagine that an English-language magazine is conducting a survey about shopping habits.',
-                context: 'Topic: Shopping Habits\n\nDo you prefer shopping online or in person? Why?',
-                taskDesc: 'Compare online vs in-person shopping and give a preference with reason.',
-                placeholder: 'Bấm Bắt đầu và trả lời câu hỏi.',
-            },
-            {
-                qNum: 'Q7',
-                prepTime: 0, speakTime: 30,
-                prompt: 'Imagine that an English-language magazine is conducting a survey about shopping habits.',
-                context: 'Topic: Shopping Habits\n\nDescribe a recent shopping experience that was particularly memorable. What made it stand out?',
-                taskDesc: 'Describe a memorable shopping experience with specific details about what made it special.',
-                placeholder: 'Bấm Bắt đầu và trả lời câu hỏi.',
-            },
+            { qNum: 'Q5', prepTime: 0, speakTime: 15, taskDesc: 'Answer a short survey question briefly.', placeholder: 'Bấm Bắt đầu và trả lời câu hỏi.' },
+            { qNum: 'Q6', prepTime: 0, speakTime: 15, taskDesc: 'Answer a survey question with comparison.', placeholder: 'Bấm Bắt đầu và trả lời câu hỏi.' },
+            { qNum: 'Q7', prepTime: 0, speakTime: 30, taskDesc: 'Answer a survey question with detail and examples.', placeholder: 'Bấm Bắt đầu và trả lời câu hỏi.' },
         ],
     },
     {
@@ -111,42 +60,9 @@ const speakingGroups = [
         colorBg: 'rgba(245,158,11,0.08)',
         hasImage: false,
         questions: [
-            {
-                qNum: 'Q8',
-                prepTime: 30, speakTime: 15,
-                prompt: 'Bạn có 30 giây xem thông tin dưới đây. Trả lời câu hỏi dựa trên lịch trình.',
-                context: `DOWNTOWN BUSINESS CONFERENCE – Schedule
-━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Date: March 15, 2026 | Venue: Grand Hilton Hotel, Hall B
-
-09:00 – Registration & Welcome Coffee
-09:30 – Opening Keynote: "Innovation in the Workplace" (Dr. James Park)
-11:00 – Workshop A: Digital Marketing Trends (Room 201)
-11:00 – Workshop B: Leadership Skills (Room 202)
-13:00 – Networking Lunch (Rooftop Terrace)
-14:30 – Panel Discussion: "The Future of Remote Work"
-16:00 – Closing Remarks & Certificates
-━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Contact: events@bizconf.com | Free parking available`,
-                taskDesc: 'Answer: What time does the networking lunch begin, and where is it held?',
-                placeholder: 'Trả lời câu hỏi: What time does the networking lunch begin, and where is it held?',
-            },
-            {
-                qNum: 'Q9',
-                prepTime: 0, speakTime: 15,
-                prompt: 'Tiếp tục dựa trên lịch hội nghị trên.',
-                context: `(Dựa vào lịch hội nghị ở Q8)`,
-                taskDesc: 'Answer: Which two workshops run simultaneously, and what are their topics?',
-                placeholder: 'Trả lời dựa vào lịch ở trên: Which two workshops run simultaneously?',
-            },
-            {
-                qNum: 'Q10',
-                prepTime: 0, speakTime: 30,
-                prompt: 'Tiếp tục dựa trên lịch hội nghị trên.',
-                context: `(Dựa vào lịch hội nghị ở Q8)`,
-                taskDesc: 'Answer: A friend asks you to describe the full day schedule of the conference. Give them a complete overview.',
-                placeholder: 'Mô tả toàn bộ lịch trình hội nghị cho người hỏi.',
-            },
+            { qNum: 'Q8', prepTime: 30, speakTime: 15, taskDesc: 'Answer a specific question about the provided schedule/document.', placeholder: 'Trả lời câu hỏi dựa trên lịch.' },
+            { qNum: 'Q9', prepTime: 0, speakTime: 15, taskDesc: 'Answer a specific question about the provided schedule/document.', placeholder: 'Tiếp tục trả lời dựa trên lịch.' },
+            { qNum: 'Q10', prepTime: 0, speakTime: 30, taskDesc: 'Give a full overview based on the provided schedule/document.', placeholder: 'Mô tả toàn bộ lịch trình.' },
         ],
     },
     {
@@ -158,22 +74,8 @@ Contact: events@bizconf.com | Free parking available`,
         colorBg: 'rgba(16,185,129,0.08)',
         hasImage: false,
         questions: [
-            {
-                qNum: 'Q11',
-                prepTime: 15, speakTime: 60,
-                prompt: 'Đọc câu hỏi và chuẩn bị 15 giây trước khi trả lời.',
-                context: 'Do you agree or disagree with the following statement?\n\n"Working from home is more productive than working in an office."\n\nGive your opinion and support it with specific reasons and examples.',
-                taskDesc: 'Express and support an opinion on whether working from home is more productive than working in an office.',
-                placeholder: 'Trình bày quan điểm với lý do và ví dụ cụ thể.',
-            },
-            {
-                qNum: 'Q11',
-                prepTime: 15, speakTime: 60,
-                prompt: 'Đọc câu hỏi và chuẩn bị 15 giây trước khi trả lời.',
-                context: 'Do you agree or disagree with the following statement?\n\n"Companies should offer four-day work weeks instead of five-day work weeks."\n\nGive your opinion and support it with specific reasons and examples.',
-                taskDesc: 'Express and support an opinion on the four-day work week proposal.',
-                placeholder: 'Trình bày quan điểm với lý do và ví dụ cụ thể.',
-            },
+            { qNum: 'Q11', prepTime: 15, speakTime: 60, taskDesc: 'Express and defend an opinion with reasons and examples.', placeholder: 'Trình bày quan điểm với lý do và ví dụ cụ thể.' },
+            { qNum: 'Q11', prepTime: 15, speakTime: 60, taskDesc: 'Express and defend an opinion with reasons and examples.', placeholder: 'Trình bày quan điểm với lý do và ví dụ cụ thể.' },
         ],
     },
 ]
@@ -201,6 +103,9 @@ export default function Speaking() {
     const [error, setError] = useState('')
     // Dynamic generated questions: key = `groupId-qIdx`
     const [dynamicQ, setDynamicQ] = useState<Record<string, GeneratedQuestion>>({})
+    // Ref-based in-flight tracker — survives React StrictMode double-invoke
+    const generatingQRef = useRef<Set<string>>(new Set())
+    const [generatingQ, setGeneratingQ] = useState<Set<string>>(new Set()) // UI-only mirror
 
     const recognitionRef = useRef<any>(null)
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -216,8 +121,33 @@ export default function Speaking() {
 
     // Resolved content (dynamic overrides static)
     const resolvedContext = dyn?.context ?? (currentQ as any)?.context ?? ''
-    const resolvedPrompt = dyn?.prompt ?? currentQ?.prompt ?? ''
+    const resolvedPrompt = dyn?.prompt ?? (currentQ as any)?.prompt ?? ''
     const resolvedImageTopic = dyn?.imageTopic ?? (currentQ as any)?.defaultImageTopic ?? ''
+
+    // ── Auto-generate ALL questions in the group in parallel on group open ────────
+    useEffect(() => {
+        if (!openGroup) return
+        if (!apiKey) return
+        const group = speakingGroups.find(g => g.id === openGroup)
+        if (!group) return
+        const taskType = groupTaskTypes[openGroup]
+        if (!taskType) return
+        // Fire one API call per question slot, all in parallel
+        group.questions.forEach((_, qIdx) => {
+            const key = `${openGroup}-${qIdx}`
+            if (dynamicQ[key]) return               // already generated
+            if (generatingQRef.current.has(key)) return  // already in-flight
+            generatingQRef.current.add(key)
+            setGeneratingQ(new Set(generatingQRef.current))
+            generateToeicQuestion(apiKey, taskType)
+                .then(q => setDynamicQ(prev => ({ ...prev, [key]: q })))
+                .catch(() => { /* user can retry via QuestionGenButton */ })
+                .finally(() => {
+                    generatingQRef.current.delete(key)
+                    setGeneratingQ(new Set(generatingQRef.current))
+                })
+        })
+    }, [openGroup]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const stopAll = useCallback(() => {
         if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
@@ -322,6 +252,8 @@ export default function Speaking() {
         setTranscript('')
         transcriptRef.current = ''
         setError('')
+        // Clear this attempt's result so retry shows the recording UI
+        setResults(prev => { const n = { ...prev }; delete n[resultKey]; return n })
     }
 
     const selectGroup = (id: string) => {
@@ -431,7 +363,7 @@ export default function Speaking() {
 
                                             {/* Image gen panel for picture questions */}
                                             {group.hasImage && currentQ && (
-                                                <div style={{
+                                                <div key={resultKey} style={{
                                                     padding: '16px', borderRadius: '12px',
                                                     background: `${group.color}08`,
                                                     border: `1px solid ${group.color}25`,
@@ -444,24 +376,38 @@ export default function Speaking() {
                                                         <QuestionGenButton
                                                             taskType={groupTaskTypes[group.id]}
                                                             color={group.color}
-                                                            onGenerated={q => setDynamicQ(prev => ({ ...prev, [dynKey]: q }))}
+                                                            onGenerated={q => {
+                                                                setDynamicQ(prev => ({ ...prev, [dynKey]: q }))
+                                                                setSampleIdxMap(prev => ({ ...prev, [dynKey]: (prev[dynKey] ?? 0) + 1 }))
+                                                                reset()
+                                                            }}
                                                         />
                                                     </div>
-                                                    <ImageGenPanel
-                                                        defaultTopic={resolvedImageTopic}
-                                                        triggerTopic={resolvedImageTopic}
-                                                        hideTopic={true}
-                                                        color={group.color}
-                                                    />
-                                                    <div style={{ color: '#64748b', fontSize: '13px', marginTop: '4px' }}>
-                                                        {resolvedPrompt}
-                                                    </div>
+                                                    {generatingQ.has(dynKey) ? (
+                                                        <div>
+                                                            <div className="skeleton-pulse" style={{ height: '200px', borderRadius: '10px', background: `${group.color}15`, marginBottom: '10px' }} />
+                                                            <div className="skeleton-pulse" style={{ height: '12px', borderRadius: '6px', background: 'rgba(255,255,255,0.06)', width: '70%' }} />
+                                                            <style>{`@keyframes skeletonPulse { 0%,100%{opacity:.4} 50%{opacity:.9} } .skeleton-pulse{animation:skeletonPulse 1.4s ease-in-out infinite}`}</style>
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            <ImageGenPanel
+                                                                defaultTopic={resolvedImageTopic}
+                                                                triggerTopic={resolvedImageTopic}
+                                                                hideTopic={true}
+                                                                color={group.color}
+                                                            />
+                                                            <div style={{ color: '#64748b', fontSize: '13px', marginTop: '4px' }}>
+                                                                {resolvedPrompt}
+                                                            </div>
+                                                        </>
+                                                    )}
                                                 </div>
                                             )}
 
                                             {/* Non-image prompt */}
                                             {!group.hasImage && currentQ && (
-                                                <div style={{
+                                                <div key={resultKey} style={{
                                                     padding: '16px 20px', borderRadius: '12px',
                                                     background: group.colorBg,
                                                     border: `1px solid ${group.color}25`,
@@ -474,44 +420,110 @@ export default function Speaking() {
                                                         <QuestionGenButton
                                                             taskType={groupTaskTypes[group.id]}
                                                             color={group.color}
-                                                            onGenerated={q => setDynamicQ(prev => ({ ...prev, [dynKey]: q }))}
+                                                            onGenerated={q => {
+                                                                setDynamicQ(prev => ({ ...prev, [dynKey]: q }))
+                                                                setSampleIdxMap(prev => ({ ...prev, [dynKey]: (prev[dynKey] ?? 0) + 1 }))
+                                                                reset()
+                                                            }}
                                                         />
                                                     </div>
-                                                    {resolvedPrompt && (
-                                                        <div style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '10px' }}>{resolvedPrompt}</div>
-                                                    )}
-                                                    {resolvedContext && (
-                                                        <div style={{
-                                                            padding: '14px', borderRadius: '8px',
-                                                            background: 'rgba(0,0,0,0.25)',
-                                                            fontSize: '14px', color: '#e2e8f0',
-                                                            lineHeight: 1.75, whiteSpace: 'pre-line',
-                                                            fontFamily: group.id === 'q8_10' ? 'monospace' : 'Inter',
-                                                        }}>{resolvedContext}</div>
+                                                    {generatingQ.has(dynKey) ? (
+                                                        <div style={{ marginTop: '4px' }}>
+                                                            <div className="skeleton-pulse" style={{ height: '13px', borderRadius: '6px', background: 'rgba(255,255,255,0.08)', marginBottom: '8px', width: '75%' }} />
+                                                            <div className="skeleton-pulse" style={{ height: '13px', borderRadius: '6px', background: 'rgba(255,255,255,0.06)', marginBottom: '8px', width: '90%' }} />
+                                                            <div className="skeleton-pulse" style={{ height: '80px', borderRadius: '8px', background: 'rgba(0,0,0,0.2)', width: '100%' }} />
+                                                        </div>
+                                                    ) : (
+                                                        <>
+                                                            {resolvedPrompt && (
+                                                                <div style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '10px' }}>{resolvedPrompt}</div>
+                                                            )}
+                                                            {resolvedContext && (
+                                                                <div style={{
+                                                                    padding: '14px', borderRadius: '8px',
+                                                                    background: 'rgba(0,0,0,0.25)',
+                                                                    fontSize: '14px', color: '#e2e8f0',
+                                                                    lineHeight: 1.75, whiteSpace: 'pre-line',
+                                                                    fontFamily: group.id === 'q8_10' ? 'monospace' : 'Inter',
+                                                                }}>{resolvedContext}</div>
+                                                            )}
+                                                        </>
                                                     )}
                                                 </div>
                                             )}
 
-                                            {/* Recording area */}
+                                            {/* Result section */}
                                             {results[resultKey] ? (
                                                 <div>
-                                                    {transcript && (
-                                                        <div style={{
-                                                            padding: '14px', borderRadius: '10px',
-                                                            background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)',
-                                                            marginBottom: '16px', fontSize: '14px', color: '#94a3b8', lineHeight: 1.7,
-                                                        }}>
-                                                            <span style={{ color: '#64748b', fontWeight: 600, fontSize: '11px', display: 'block', marginBottom: '4px', textTransform: 'uppercase' }}>Your Answer</span>
-                                                            {transcript}
-                                                        </div>
-                                                    )}
+                                                    {/* Word-diff transcript */}
+                                                    {transcript && (() => {
+                                                        const result = results[resultKey]
+                                                        const errorSet = new Set(
+                                                            (result.wordErrors ?? []).map(w => w.toLowerCase().replace(/[^a-z']/g, ''))
+                                                        )
+                                                        // Build word list from transcript
+                                                        const words = transcript.trim().split(/\s+/)
+                                                        const speakWord = (w: string) => {
+                                                            const clean = w.replace(/[^a-zA-Z']/g, '')
+                                                            if (!clean) return
+                                                            const utt = new SpeechSynthesisUtterance(clean)
+                                                            utt.lang = 'en-US'; utt.rate = 0.85
+                                                            speechSynthesis.cancel()
+                                                            speechSynthesis.speak(utt)
+                                                        }
+                                                        return (
+                                                            <div style={{
+                                                                padding: '14px 16px', borderRadius: '10px',
+                                                                background: 'rgba(255,255,255,0.03)',
+                                                                border: '1px solid rgba(255,255,255,0.08)',
+                                                                marginBottom: '16px',
+                                                            }}>
+                                                                <div style={{ color: '#64748b', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                                    🎙️ Bạn đã đọc · <span style={{ color: '#94a3b8', fontWeight: 400, textTransform: 'none', fontSize: '11px' }}>Click vào từ để nghe phát âm</span>
+                                                                </div>
+                                                                <div style={{ lineHeight: 2, fontSize: '15px', flexWrap: 'wrap', display: 'flex', gap: '4px' }}>
+                                                                    {words.map((w, i) => {
+                                                                        const key = w.toLowerCase().replace(/[^a-z']/g, '')
+                                                                        const isError = errorSet.has(key)
+                                                                        return (
+                                                                            <span
+                                                                                key={i}
+                                                                                onClick={() => speakWord(w)}
+                                                                                title={isError ? `"${w}" — phát âm chưa đúng. Click để nghe lại.` : `Click để nghe phát âm "${w}"`}
+                                                                                style={{
+                                                                                    cursor: 'pointer',
+                                                                                    padding: '1px 5px',
+                                                                                    borderRadius: '5px',
+                                                                                    color: isError ? '#fca5a5' : '#e2e8f0',
+                                                                                    background: isError ? 'rgba(239,68,68,0.18)' : 'transparent',
+                                                                                    border: isError ? '1px solid rgba(239,68,68,0.35)' : '1px solid transparent',
+                                                                                    fontWeight: isError ? 600 : 400,
+                                                                                    textDecoration: isError ? 'underline wavy rgba(239,68,68,0.6)' : 'none',
+                                                                                    transition: 'all 0.15s',
+                                                                                }}
+                                                                                onMouseEnter={e => { (e.target as HTMLElement).style.background = isError ? 'rgba(239,68,68,0.28)' : 'rgba(255,255,255,0.08)' }}
+                                                                                onMouseLeave={e => { (e.target as HTMLElement).style.background = isError ? 'rgba(239,68,68,0.18)' : 'transparent' }}
+                                                                            >
+                                                                                {w}
+                                                                            </span>
+                                                                        )
+                                                                    })}
+                                                                </div>
+                                                                {errorSet.size > 0 && (
+                                                                    <div style={{ marginTop: '10px', fontSize: '12px', color: '#f87171', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                                        ⚠️ {errorSet.size} từ cần cải thiện phát âm — click vào từ đỏ để nghe mẫu
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        )
+                                                    })()}
                                                     <FeedbackCard result={results[resultKey]} type="speaking" />
                                                     <button
                                                         onClick={reset}
                                                         className="btn-secondary"
                                                         style={{ marginTop: '16px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}
                                                     >
-                                                        Thử lại
+                                                        🔄 Thử lại
                                                     </button>
                                                 </div>
                                             ) : (

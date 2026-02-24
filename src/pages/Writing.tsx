@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { PenSquare, Clock, Send, ChevronDown, ChevronUp, AlertCircle, RotateCcw } from 'lucide-react'
-import { evaluateWriting, type EvaluationResult, type GeneratedQuestion } from '../services/gemini'
+import { evaluateWriting, generateToeicQuestion, type EvaluationResult, type GeneratedQuestion } from '../services/gemini'
 import { useApp } from '../context/AppContext'
 import FeedbackCard from '../components/FeedbackCard'
 import TimerBar from '../components/TimerBar'
@@ -16,47 +16,17 @@ const writingGroups = [
         label: 'Questions 1–5',
         title: 'Write a Sentence Based on a Picture',
         description: 'Viết một câu sử dụng cả hai từ gợi ý để mô tả ảnh. Mỗi câu giới hạn ~8 phút.',
-        time: 480, // 8 minutes per question
+        time: 480,
         color: '#22d3ee',
         colorBg: 'rgba(34,211,238,0.08)',
         hasImage: true,
         minChars: 10, maxChars: 300,
         questions: [
-            {
-                qNum: 'Q1',
-                prompt: 'Write ONE sentence that describes the picture and uses BOTH words:\n\nSTAFF / TRAIN',
-                taskDesc: 'Write one sentence describing what is happening in the picture using both words: STAFF and TRAIN.',
-                placeholder: 'Write one sentence using both "staff" and "train"...',
-                defaultImageTopic: 'A manager training new staff members in a modern office boardroom',
-            },
-            {
-                qNum: 'Q2',
-                prompt: 'Write ONE sentence that describes the picture and uses BOTH words:\n\nCUSTOMER / PURCHASE',
-                taskDesc: 'Write one sentence describing what is happening in the picture using both words: CUSTOMER and PURCHASE.',
-                placeholder: 'Write one sentence using both "customer" and "purchase"...',
-                defaultImageTopic: 'A customer making a purchase at a retail store checkout counter',
-            },
-            {
-                qNum: 'Q3',
-                prompt: 'Write ONE sentence that describes the picture and uses BOTH words:\n\nDELIVER / PACKAGE',
-                taskDesc: 'Write one sentence describing what is happening in the picture using both words: DELIVER and PACKAGE.',
-                placeholder: 'Write one sentence using both "deliver" and "package"...',
-                defaultImageTopic: 'A delivery person handing a package to someone at their front door',
-            },
-            {
-                qNum: 'Q4',
-                prompt: 'Write ONE sentence that describes the picture and uses BOTH words:\n\nCONFERENCE / PRESENT',
-                taskDesc: 'Write one sentence describing what is happening in the picture using both words: CONFERENCE and PRESENT.',
-                placeholder: 'Write one sentence using both "conference" and "present"...',
-                defaultImageTopic: 'A business presenter speaking on stage at an international conference with an audience',
-            },
-            {
-                qNum: 'Q5',
-                prompt: 'Write ONE sentence that describes the picture and uses BOTH words:\n\nPATIENT / EXAMINE',
-                taskDesc: 'Write one sentence describing what is happening in the picture using both words: PATIENT and EXAMINE.',
-                placeholder: 'Write one sentence using both "patient" and "examine"...',
-                defaultImageTopic: 'A doctor examining a patient in a hospital examination room',
-            },
+            { qNum: 'Q1', taskDesc: 'Write one sentence describing the picture using both given words.', placeholder: 'Write one sentence using both words...' },
+            { qNum: 'Q2', taskDesc: 'Write one sentence describing the picture using both given words.', placeholder: 'Write one sentence using both words...' },
+            { qNum: 'Q3', taskDesc: 'Write one sentence describing the picture using both given words.', placeholder: 'Write one sentence using both words...' },
+            { qNum: 'Q4', taskDesc: 'Write one sentence describing the picture using both given words.', placeholder: 'Write one sentence using both words...' },
+            { qNum: 'Q5', taskDesc: 'Write one sentence describing the picture using both given words.', placeholder: 'Write one sentence using both words...' },
         ],
     },
     {
@@ -64,49 +34,14 @@ const writingGroups = [
         label: 'Questions 6–7',
         title: 'Respond to a Written Request',
         description: 'Đọc email/memo và viết email phản hồi (150 từ trở lên, 10 phút/câu).',
-        time: 600, // 10 minutes
+        time: 600,
         color: '#ec4899',
         colorBg: 'rgba(236,72,153,0.08)',
         hasImage: false,
         minChars: 100, maxChars: 600,
         questions: [
-            {
-                qNum: 'Q6',
-                prompt: 'Read the e-mail below and write a reply:\n• Accept the invitation\n• Suggest one item to add to the agenda',
-                context: `From: Linda Chen <l.chen@globaltech.com>
-To: Staff
-Subject: Team Meeting – Next Thursday
-
-Dear Team,
-
-I would like to schedule a team meeting next Thursday, March 5th, at 2:00 PM in Conference Room B. We will discuss the Q1 project updates and plan for the upcoming product launch.
-
-Please confirm your attendance and let me know if you have any topics to add to the agenda.
-
-Best regards,
-Linda Chen
-Project Manager`,
-                taskDesc: 'Reply to Linda Chen\'s email: accept the meeting on March 5th at 2 PM and suggest one agenda item to discuss.',
-                placeholder: 'Write your reply email here...',
-            },
-            {
-                qNum: 'Q7',
-                prompt: 'Read the e-mail below and write a reply:\n• Acknowledge the policy\n• Ask ONE clarifying question',
-                context: `MEMORANDUM
-
-To: All Employees
-From: HR Department
-Date: February 24, 2026
-Subject: New Remote Work Policy
-
-Effective March 1st, all employees may work remotely up to two days per week. Employees must notify their manager in advance and ensure they are reachable during core working hours (9 AM – 3 PM).
-
-Please review the full policy document on the company intranet and comply accordingly.
-
-HR Department`,
-                taskDesc: 'Reply to the HR memo: acknowledge the new remote work policy and ask one clarifying question.',
-                placeholder: 'Write your reply memo here...',
-            },
+            { qNum: 'Q6', prompt: 'Read the e-mail below and write a reply as directed.', taskDesc: 'Reply to the email following the given instructions.', placeholder: 'Write your reply email here...' },
+            { qNum: 'Q7', prompt: 'Read the memo below and write a reply as directed.', taskDesc: 'Reply to the memo following the given instructions.', placeholder: 'Write your reply memo here...' },
         ],
     },
     {
@@ -114,26 +49,14 @@ HR Department`,
         label: 'Question 8',
         title: 'Write an Opinion Essay',
         description: 'Viết bài luận ý kiến (tối thiểu 300 từ, 30 phút). Nêu rõ quan điểm, lý do, ví dụ.',
-        time: 1800, // 30 minutes
+        time: 1800,
         color: '#10b981',
         colorBg: 'rgba(16,185,129,0.08)',
         hasImage: false,
         minChars: 300, maxChars: 2000,
         questions: [
-            {
-                qNum: 'Q8',
-                prompt: 'Read the following question and write an essay of at least 300 words:',
-                context: 'Some people believe that companies should prioritize hiring experienced workers, while others think it is better to hire younger workers who can be trained. Which viewpoint do you agree with?\n\nGive specific reasons and examples to support your opinion.',
-                taskDesc: 'Write a 300+ word opinion essay on whether companies should hire experienced workers or trainable young workers. State and support your viewpoint with reasons and examples.',
-                placeholder: 'Write your opinion essay here (minimum 300 words)...',
-            },
-            {
-                qNum: 'Q8',
-                prompt: 'Read the following question and write an essay of at least 300 words:',
-                context: 'Many companies are now using artificial intelligence (AI) tools to assist employees with their daily tasks. Do you think this trend has more benefits or drawbacks for workers?\n\nGive specific reasons and examples to support your opinion.',
-                taskDesc: 'Write a 300+ word opinion essay on whether AI tools in the workplace have more benefits or drawbacks for workers.',
-                placeholder: 'Write your opinion essay here (minimum 300 words)...',
-            },
+            { qNum: 'Q8', prompt: 'Read the following question and write an essay of at least 300 words:', taskDesc: 'Write a 300+ word opinion essay stating and supporting your viewpoint.', placeholder: 'Write your opinion essay here (minimum 300 words)...' },
+            { qNum: 'Q8', prompt: 'Read the following question and write an essay of at least 300 words:', taskDesc: 'Write a 300+ word opinion essay stating and supporting your viewpoint.', placeholder: 'Write your opinion essay here (minimum 300 words)...' },
         ],
     },
 ]
@@ -159,11 +82,17 @@ export default function Writing() {
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
     // Dynamic generated questions: key = `groupId-qIdx`
     const [dynamicQ, setDynamicQ] = useState<Record<string, GeneratedQuestion>>({})
+    // Ref-based in-flight tracker — survives React StrictMode double-invoke
+    const [sampleIdxMap, setSampleIdxMap] = useState<Record<string, number>>({})
+    const generatingQRef = useRef<Set<string>>(new Set())
+    const [generatingQ, setGeneratingQ] = useState<Set<string>>(new Set()) // UI-only mirror
 
     const currentGroup = writingGroups.find(g => g.id === openGroup)
     const currentQ = currentGroup?.questions[activeQIdx]
+    const sampleIdx = sampleIdxMap[`${openGroup}-${activeQIdx}`] ?? 0
     const dynKey = `${openGroup}-${activeQIdx}`
     const dyn = dynamicQ[dynKey]
+    const resKey = `${openGroup}-${activeQIdx}-${sampleIdx}`
 
     // Resolved content (dynamic overrides static)
     const resolvedContext = dyn?.context ?? (currentQ as any)?.context ?? ''
@@ -176,7 +105,7 @@ export default function Writing() {
     const charCount = text.length
 
     // ── Persist answer text to localStorage ──────────────────────────────────
-    const lsKey = openGroup ? `toeic-writing-${openGroup}-${activeQIdx}` : null
+    const lsKey = openGroup ? `toeic-writing-${resKey}` : null
 
     // Load saved text when question changes
     useEffect(() => {
@@ -192,6 +121,31 @@ export default function Writing() {
     useEffect(() => {
         if (lsKey) localStorage.setItem(lsKey, text)
     }, [text, lsKey])
+
+    // ── Auto-generate ALL questions in the group in parallel on group open ──────
+    useEffect(() => {
+        if (!openGroup) return
+        if (!apiKey) return
+        const group = writingGroups.find(g => g.id === openGroup)
+        if (!group) return
+        const taskType = writingTaskTypes[openGroup]
+        if (!taskType) return
+        // Fire one API call per question slot, all in parallel
+        group.questions.forEach((_, qIdx) => {
+            const key = `${openGroup}-${qIdx}`
+            if (dynamicQ[key]) return               // already generated
+            if (generatingQRef.current.has(key)) return  // already in-flight
+            generatingQRef.current.add(key)
+            setGeneratingQ(new Set(generatingQRef.current))
+            generateToeicQuestion(apiKey, taskType)
+                .then(q => setDynamicQ(prev => ({ ...prev, [key]: q })))
+                .catch(() => { /* user can retry via QuestionGenButton */ })
+                .finally(() => {
+                    generatingQRef.current.delete(key)
+                    setGeneratingQ(new Set(generatingQRef.current))
+                })
+        })
+    }, [openGroup]) // eslint-disable-line react-hooks/exhaustive-deps
 
     // Timer
     useEffect(() => {
@@ -217,7 +171,8 @@ export default function Writing() {
             const res = await evaluateWriting(
                 apiKey, text,
                 `${currentGroup?.title} – ${currentQ?.qNum}`,
-                currentQ?.taskDesc || ''
+                currentQ?.taskDesc || '',
+                resolvedKeywords   // Q1-5: "WORD1 / WORD2", undefined for other parts
             )
             setResult(res); setSubmitted(true)
             addHistory({
@@ -340,8 +295,9 @@ export default function Writing() {
                                             )}
 
                                             {/* Task card */}
-                                            <div style={{
-                                                padding: '20px', borderRadius: '12px',
+                                            <div key={resKey} style={{
+                                                padding: '24px', flex: 1, display: 'flex', flexDirection: 'column',
+                                                borderRadius: '12px',
                                                 background: group.colorBg, border: `1px solid ${group.color}25`,
                                                 marginBottom: '20px',
                                             }}>
@@ -353,7 +309,11 @@ export default function Writing() {
                                                     <QuestionGenButton
                                                         taskType={writingTaskTypes[group.id]}
                                                         color={group.color}
-                                                        onGenerated={q => { setDynamicQ(prev => ({ ...prev, [dynKey]: q })); reset() }}
+                                                        onGenerated={q => {
+                                                            setDynamicQ(prev => ({ ...prev, [dynKey]: q }))
+                                                            setSampleIdxMap(prev => ({ ...prev, [dynKey]: (prev[dynKey] ?? 0) + 1 }))
+                                                            reset()
+                                                        }}
                                                     />
                                                 </div>
 
@@ -362,36 +322,54 @@ export default function Writing() {
                                                     <TimerBar timeLeft={timeLeft} totalTime={group.time} color={group.color} />
                                                 )}
 
-                                                {/* Image gen for Q1-5 — auto-triggered when QuestionGenButton fires */}
-                                                {group.hasImage && currentQ && (
-                                                    <div style={{ marginBottom: '14px' }}>
-                                                        <ImageGenPanel
-                                                            defaultTopic={resolvedImageTopic}
-                                                            triggerTopic={resolvedImageTopic}
-                                                            hideTopic={true}
-                                                            color={group.color}
-                                                        />
+                                                {/* Loading skeleton while auto-generating */}
+                                                {generatingQ.has(dynKey) ? (
+                                                    <div style={{ marginTop: '8px' }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '14px' }}>
+                                                            <div className="skeleton-pulse" style={{ width: '18px', height: '18px', borderRadius: '50%', background: `${group.color}40` }} />
+                                                            <div className="skeleton-pulse" style={{ height: '14px', borderRadius: '6px', background: `${group.color}25`, flex: 1 }} />
+                                                        </div>
+                                                        {group.hasImage && (
+                                                            <div className="skeleton-pulse" style={{ height: '180px', borderRadius: '10px', background: `${group.color}15`, marginBottom: '14px' }} />
+                                                        )}
+                                                        <div className="skeleton-pulse" style={{ height: '13px', borderRadius: '6px', background: 'rgba(255,255,255,0.06)', marginBottom: '8px', width: '80%' }} />
+                                                        <div className="skeleton-pulse" style={{ height: '13px', borderRadius: '6px', background: 'rgba(255,255,255,0.06)', width: '60%' }} />
+                                                        <style>{`@keyframes skeletonPulse { 0%,100%{opacity:.4} 50%{opacity:.9} } .skeleton-pulse{animation:skeletonPulse 1.4s ease-in-out infinite}`}</style>
                                                     </div>
-                                                )}
+                                                ) : (
+                                                    <>
+                                                        {/* Image gen for Q1-5 — auto-triggered when QuestionGenButton fires */}
+                                                        {group.hasImage && currentQ && (
+                                                            <div style={{ marginBottom: '14px' }}>
+                                                                <ImageGenPanel
+                                                                    defaultTopic={resolvedImageTopic}
+                                                                    triggerTopic={resolvedImageTopic}
+                                                                    hideTopic={true}
+                                                                    color={group.color}
+                                                                />
+                                                            </div>
+                                                        )}
 
-                                                <div style={{ color: '#94a3b8', fontSize: '13px', whiteSpace: 'pre-line', lineHeight: 1.7, marginBottom: resolvedContext ? '14px' : 0 }}>
-                                                    {/* For write_sentence, show generated keywords prominently if available */}
-                                                    {group.hasImage && resolvedKeywords ? (
-                                                        <>
-                                                            Write ONE sentence that describes the picture and uses BOTH words:{' '}
-                                                            <strong style={{ color: group.color, fontSize: '15px' }}>{resolvedKeywords}</strong>
-                                                        </>
-                                                    ) : resolvedPrompt}
-                                                </div>
+                                                        <div style={{ color: '#94a3b8', fontSize: '13px', whiteSpace: 'pre-line', lineHeight: 1.7, marginBottom: resolvedContext ? '14px' : 0 }}>
+                                                            {/* For write_sentence, show generated keywords prominently if available */}
+                                                            {group.hasImage && resolvedKeywords ? (
+                                                                <>
+                                                                    Write ONE sentence that describes the picture and uses BOTH words:{' '}
+                                                                    <strong style={{ color: group.color, fontSize: '15px' }}>{resolvedKeywords}</strong>
+                                                                </>
+                                                            ) : resolvedPrompt}
+                                                        </div>
 
-                                                {resolvedContext && (
-                                                    <div style={{
-                                                        padding: '14px', borderRadius: '8px',
-                                                        background: 'rgba(0,0,0,0.25)',
-                                                        fontSize: '14px', color: '#e2e8f0',
-                                                        lineHeight: 1.75, whiteSpace: 'pre-line',
-                                                        fontFamily: group.id === 'q6_7' ? 'monospace' : 'Inter',
-                                                    }}>{resolvedContext}</div>
+                                                        {resolvedContext && (
+                                                            <div style={{
+                                                                padding: '14px', borderRadius: '8px',
+                                                                background: 'rgba(0,0,0,0.25)',
+                                                                fontSize: '14px', color: '#e2e8f0',
+                                                                lineHeight: 1.75, whiteSpace: 'pre-line',
+                                                                fontFamily: group.id === 'q6_7' ? 'monospace' : 'Inter',
+                                                            }}>{resolvedContext}</div>
+                                                        )}
+                                                    </>
                                                 )}
                                             </div>
 

@@ -51,8 +51,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     const clearHistory = () => {
+        // Clear all localStorage except the API key
         setHistory([])
-        localStorage.removeItem('toeic_history')
+        const savedKey = localStorage.getItem('gemini_api_key')
+        localStorage.clear()
+        if (savedKey) localStorage.setItem('gemini_api_key', savedKey)
+
+        // Reload to clear all in-memory state (dynamicQ, results, etc.)
+        window.location.reload()
     }
 
     return (

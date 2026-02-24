@@ -49,12 +49,12 @@ export default function ImageGenPanel({
         }
     }, [apiKey])
 
-    // Auto-generate when triggerTopic changes (e.g. from QuestionGenButton)
+    // Auto-generate when triggerTopic changes — but ONLY if no image exists yet
     useEffect(() => {
         if (triggerTopic && triggerTopic !== prevTriggerRef.current) {
             prevTriggerRef.current = triggerTopic
             setTopic(triggerTopic)
-            generateWithTopic(triggerTopic)
+            if (!imageUrl) generateWithTopic(triggerTopic)
         }
     }, [triggerTopic, generateWithTopic])
 

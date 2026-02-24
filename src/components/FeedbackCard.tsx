@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { motion } from 'framer-motion'
-import { CheckCircle, TrendingUp, Copy, Check } from 'lucide-react'
+import { Play } from 'lucide-react'
 import type { EvaluationResult } from '../services/gemini'
 
 interface Props {
@@ -28,25 +28,22 @@ function CriteriaRow({ label, score, max }: { label: string; score?: number; max
     )
 }
 
-export default function FeedbackCard({ result, type }: Props) {
-    const pct = Math.round((result.score / result.maxScore) * 100)
-    const scoreColor = pct >= 80 ? '#10b981' : pct >= 60 ? '#f59e0b' : pct >= 40 ? '#f97316' : '#ef4444'
-    const scoreLabel = pct >= 80 ? 'Excellent' : pct >= 60 ? 'Good' : pct >= 40 ? 'Fair' : 'Needs Improvement'
-    const feedbackClass = pct >= 80 ? 'feedback-excellent' : pct >= 60 ? 'feedback-good' : pct >= 40 ? 'feedback-fair' : 'feedback-poor'
-    const [copied, setCopied] = useState(false)
+// ── Speaking: simple % accuracy + model answer ────────────────────────────
+function SpeakingResult({ result }: { result: EvaluationResult }) {
+    const pct = result.accuracy ?? Math.round((result.score / result.maxScore) * 100)
+    const color = pct >= 80 ? '#10b981' : pct >= 60 ? '#f59e0b' : pct >= 40 ? '#f97316' : '#ef4444'
+    const label = pct >= 80 ? 'Xuất sắc 🎉' : pct >= 60 ? 'Khá tốt 👍' : pct >= 40 ? 'Cần cố gắng 💪' : 'Luyện thêm nhé 📚'
+    const [playing, setPlaying] = useState(false)
 
-    const handleCopy = () => {
-        const text = [
-            `Score: ${result.score}/${result.maxScore} (${pct}%) – ${scoreLabel}`,
-            ``,
-            `Feedback: ${result.feedback}`,
-            result.strengths?.length ? `\nStrengths:\n${result.strengths.map(s => `• ${s}`).join('\n')}` : '',
-            result.improvements?.length ? `\nImprovements:\n${result.improvements.map(s => `• ${s}`).join('\n')}` : '',
-        ].filter(Boolean).join('\n')
-        navigator.clipboard.writeText(text).then(() => {
-            setCopied(true)
-            setTimeout(() => setCopied(false), 2000)
-        })
+    const playModel = () => {
+        if (!result.modelAnswer) return
+        speechSynthesis.cancel()
+        const utt = new SpeechSynthesisUtterance(result.modelAnswer)
+        utt.lang = 'en-US'; utt.rate = 0.85
+        utt.onstart = () => setPlaying(true)
+        utt.onend = () => setPlaying(false)
+        utt.onerror = () => setPlaying(false)
+        speechSynthesis.speak(utt)
     }
 
     return (
@@ -54,163 +51,184 @@ export default function FeedbackCard({ result, type }: Props) {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4 }}
-            style={{
-                borderRadius: '16px',
-                background: 'rgba(255,255,255,0.03)',
-                border: '1px solid rgba(255,255,255,0.08)',
-                overflow: 'hidden',
-            }}
+            style={{ borderRadius: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', overflow: 'hidden' }}
         >
-            {/* Score header */}
+            {/* Accuracy ring header */}
             <div style={{
-                padding: '24px',
-                background: `linear-gradient(135deg, ${scoreColor}10, transparent)`,
-                borderBottom: '1px solid rgba(255,255,255,0.06)',
-                display: 'flex', alignItems: 'center', gap: '20px',
+                padding: '24px', display: 'flex', alignItems: 'center', gap: '24px',
+                background: `linear-gradient(135deg, ${color}10, transparent)`,
+                borderBottom: result.modelAnswer ? '1px solid rgba(255,255,255,0.06)' : 'none',
             }}>
-                {/* Score ring */}
                 <div style={{ position: 'relative', flexShrink: 0 }}>
-                    <svg width="80" height="80" viewBox="0 0 80 80">
-                        <circle cx="40" cy="40" r="34" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="6" />
+                    <svg width="90" height="90" viewBox="0 0 90 90">
+                        <circle cx="45" cy="45" r="38" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="7" />
                         <motion.circle
-                            cx="40" cy="40" r="34"
-                            fill="none"
-                            stroke={scoreColor}
-                            strokeWidth="6"
-                            strokeLinecap="round"
-                            strokeDasharray={`${2 * Math.PI * 34}`}
-                            initial={{ strokeDashoffset: 2 * Math.PI * 34 }}
-                            animate={{ strokeDashoffset: 2 * Math.PI * 34 * (1 - pct / 100) }}
-                            transition={{ duration: 1, ease: 'easeOut' }}
-                            transform="rotate(-90 40 40)"
+                            cx="45" cy="45" r="38"
+                            fill="none" stroke={color} strokeWidth="7" strokeLinecap="round"
+                            strokeDasharray={`${2 * Math.PI * 38}`}
+                            initial={{ strokeDashoffset: 2 * Math.PI * 38 }}
+                            animate={{ strokeDashoffset: 2 * Math.PI * 38 * (1 - pct / 100) }}
+                            transition={{ duration: 1.2, ease: 'easeOut' }}
+                            transform="rotate(-90 45 45)"
                         />
                     </svg>
-                    <div style={{
-                        position: 'absolute', top: '50%', left: '50%',
-                        transform: 'translate(-50%, -50%)',
-                        textAlign: 'center',
-                    }}>
-                        <div style={{ fontFamily: 'Space Grotesk', fontWeight: 800, fontSize: '20px', color: scoreColor, lineHeight: 1 }}>
-                            {pct}
-                        </div>
-                        <div style={{ fontSize: '9px', color: '#64748b', fontWeight: 600 }}>%</div>
+                    <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%,-50%)', textAlign: 'center' }}>
+                        <div style={{ fontFamily: 'Space Grotesk', fontWeight: 800, fontSize: '22px', color, lineHeight: 1 }}>{pct}</div>
+                        <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>%</div>
                     </div>
                 </div>
-
-                <div style={{ flex: 1 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                        <div style={{ fontFamily: 'Space Grotesk', fontWeight: 800, fontSize: '22px', color: scoreColor }}>
-                            {result.score} / {result.maxScore}
-                        </div>
-                        <div style={{
-                            padding: '3px 10px', borderRadius: '20px',
-                            background: `${scoreColor}15`,
-                            border: `1px solid ${scoreColor}40`,
-                            fontSize: '11px', fontWeight: 700, color: scoreColor,
-                            letterSpacing: '0.05em',
-                        }}>
-                            {scoreLabel}
-                        </div>
-                    </div>
-                    <div style={{ fontSize: '13px', color: '#94a3b8' }}>AI Evaluation by Gemini 2.5 Flash</div>
+                <div>
+                    <div style={{ fontFamily: 'Space Grotesk', fontWeight: 800, fontSize: '20px', color, marginBottom: '4px' }}>{label}</div>
+                    <div style={{ fontSize: '13px', color: '#64748b' }}>Độ chính xác · Gemini AI</div>
                 </div>
-
-                {/* Copy button */}
-                <button
-                    onClick={handleCopy}
-                    title="Copy feedback"
-                    style={{
-                        background: copied ? 'rgba(16,185,129,0.1)' : 'rgba(255,255,255,0.05)',
-                        border: `1px solid ${copied ? 'rgba(16,185,129,0.3)' : 'rgba(255,255,255,0.1)'}`,
-                        borderRadius: '8px',
-                        padding: '8px',
-                        cursor: 'pointer',
-                        color: copied ? '#10b981' : '#64748b',
-                        display: 'flex', alignItems: 'center', gap: '5px',
-                        fontSize: '12px', fontWeight: 500,
-                        transition: 'all 0.2s',
-                        flexShrink: 0,
-                    }}
-                >
-                    {copied ? <Check size={14} /> : <Copy size={14} />}
-                    {copied ? 'Copied!' : 'Copy'}
-                </button>
             </div>
 
-            <div style={{ padding: '24px' }}>
-                {/* Criteria breakdown */}
-                <div style={{ marginBottom: '20px' }}>
-                    <div style={{ fontSize: '11px', color: '#475569', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '12px' }}>
-                        Score Breakdown
-                    </div>
-                    {type === 'speaking' ? (
-                        <>
-                            <CriteriaRow label="Pronunciation" score={result.pronunciation} max={3} />
-                            <CriteriaRow label="Fluency" score={result.fluency} max={3} />
-                            <CriteriaRow label="Grammar" score={result.grammar} max={3} />
-                            <CriteriaRow label="Vocabulary" score={result.vocabulary} max={3} />
-                            <CriteriaRow label="Coherence" score={result.coherence} max={3} />
-                        </>
-                    ) : (
-                        <>
-                            <CriteriaRow label="Grammar" score={result.grammar} max={5} />
-                            <CriteriaRow label="Vocabulary" score={result.vocabulary} max={5} />
-                            <CriteriaRow label="Coherence" score={result.coherence} max={5} />
-                            <CriteriaRow label="Task Completion" score={result.taskCompletion} max={5} />
-                        </>
-                    )}
-                </div>
-
-                {/* Overall feedback */}
-                <div className={feedbackClass} style={{
-                    padding: '14px 16px',
-                    borderRadius: '10px',
-                    background: 'rgba(255,255,255,0.02)',
-                    marginBottom: '16px',
-                    paddingLeft: '19px',
-                }}>
-                    <div style={{ fontSize: '11px', color: '#475569', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
-                        Overall Feedback
-                    </div>
-                    <p style={{ fontSize: '14px', color: '#e2e8f0', lineHeight: 1.7, margin: 0 }}>
-                        {result.feedback}
-                    </p>
-                </div>
-
-                {/* Strengths */}
-                {result.strengths && result.strengths.length > 0 && (
-                    <div style={{ marginBottom: '12px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
-                            <CheckCircle size={14} color="#10b981" />
-                            <div style={{ fontSize: '12px', color: '#10b981', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                Strengths
-                            </div>
+            {/* Model answer */}
+            {result.modelAnswer && (
+                <div style={{ padding: '20px 24px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                        <div style={{ fontSize: '11px', color: '#475569', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                            📝 Câu trả lời mẫu
                         </div>
-                        <ul style={{ margin: 0, paddingLeft: '20px' }}>
-                            {result.strengths.map((s, i) => (
-                                <li key={i} style={{ fontSize: '13px', color: '#6ee7b7', lineHeight: 1.7 }}>{s}</li>
+                        <button
+                            onClick={playModel}
+                            disabled={playing}
+                            title="Nghe phát âm mẫu"
+                            style={{
+                                display: 'inline-flex', alignItems: 'center', gap: '6px',
+                                padding: '5px 12px', borderRadius: '8px',
+                                border: '1px solid rgba(99,102,241,0.3)',
+                                background: playing ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.08)',
+                                color: '#a5b4fc', fontSize: '12px', fontWeight: 600,
+                                cursor: playing ? 'default' : 'pointer', transition: 'all 0.15s',
+                            }}
+                        >
+                            <Play size={12} />
+                            {playing ? 'Đang phát...' : 'Nghe mẫu'}
+                        </button>
+                    </div>
+                    <div style={{
+                        padding: '14px 18px', borderRadius: '10px',
+                        background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.2)',
+                        fontSize: '15px', color: '#e2e8f0', lineHeight: 1.8, fontStyle: 'italic',
+                    }}>
+                        "{result.modelAnswer}"
+                    </div>
+                </div>
+            )}
+        </motion.div>
+    )
+}
+
+// ── Writing: % accuracy + issues + model answer ───────────────────────────
+function WritingResult({ result }: { result: EvaluationResult }) {
+    const pct = result.accuracy ?? Math.round((result.score / result.maxScore) * 100)
+    const color = pct >= 80 ? '#10b981' : pct >= 60 ? '#f59e0b' : pct >= 40 ? '#f97316' : '#ef4444'
+    const label = pct >= 80 ? 'Xuất sắc 🎉' : pct >= 60 ? 'Khá tốt 👍' : pct >= 40 ? 'Cần cố gắng 💪' : 'Luyện thêm nhé 📚'
+    const [playing, setPlaying] = useState(false)
+
+    const playModel = () => {
+        if (!result.modelAnswer) return
+        speechSynthesis.cancel()
+        const utt = new SpeechSynthesisUtterance(result.modelAnswer)
+        utt.lang = 'en-US'; utt.rate = 0.85
+        utt.onstart = () => setPlaying(true)
+        utt.onend = () => setPlaying(false)
+        utt.onerror = () => setPlaying(false)
+        speechSynthesis.speak(utt)
+    }
+
+    return (
+        <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4 }}
+            style={{ borderRadius: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', overflow: 'hidden' }}
+        >
+            {/* Accuracy ring header */}
+            <div style={{
+                padding: '24px', display: 'flex', alignItems: 'center', gap: '24px',
+                background: `linear-gradient(135deg, ${color}10, transparent)`,
+                borderBottom: '1px solid rgba(255,255,255,0.06)',
+            }}>
+                <div style={{ position: 'relative', flexShrink: 0 }}>
+                    <svg width="90" height="90" viewBox="0 0 90 90">
+                        <circle cx="45" cy="45" r="38" fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="7" />
+                        <motion.circle
+                            cx="45" cy="45" r="38"
+                            fill="none" stroke={color} strokeWidth="7" strokeLinecap="round"
+                            strokeDasharray={`${2 * Math.PI * 38}`}
+                            initial={{ strokeDashoffset: 2 * Math.PI * 38 }}
+                            animate={{ strokeDashoffset: 2 * Math.PI * 38 * (1 - pct / 100) }}
+                            transition={{ duration: 1.2, ease: 'easeOut' }}
+                            transform="rotate(-90 45 45)"
+                        />
+                    </svg>
+                    <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%,-50%)', textAlign: 'center' }}>
+                        <div style={{ fontFamily: 'Space Grotesk', fontWeight: 800, fontSize: '22px', color, lineHeight: 1 }}>{pct}</div>
+                        <div style={{ fontSize: '10px', color: '#64748b', fontWeight: 600 }}>%</div>
+                    </div>
+                </div>
+                <div>
+                    <div style={{ fontFamily: 'Space Grotesk', fontWeight: 800, fontSize: '20px', color, marginBottom: '4px' }}>{label}</div>
+                    <div style={{ fontSize: '13px', color: '#64748b' }}>Độ chính xác · Gemini AI</div>
+                </div>
+            </div>
+
+            <div style={{ padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* Issues list */}
+                {result.issues && result.issues.length > 0 && (
+                    <div>
+                        <div style={{ fontSize: '11px', color: '#475569', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>
+                            ⚠️ Điểm cần sửa
+                        </div>
+                        <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            {result.issues.map((issue, i) => (
+                                <li key={i} style={{ fontSize: '14px', color: '#fcd34d', lineHeight: 1.6 }}>{issue}</li>
                             ))}
                         </ul>
                     </div>
                 )}
 
-                {/* Improvements */}
-                {result.improvements && result.improvements.length > 0 && (
+                {/* Model answer */}
+                {result.modelAnswer && (
                     <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '8px' }}>
-                            <TrendingUp size={14} color="#f59e0b" />
-                            <div style={{ fontSize: '12px', color: '#f59e0b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                                Areas to Improve
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                            <div style={{ fontSize: '11px', color: '#475569', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                📝 Câu trả lời mẫu
                             </div>
+                            <button
+                                onClick={playModel}
+                                disabled={playing}
+                                title="Nghe phát âm mẫu"
+                                style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: '6px',
+                                    padding: '5px 12px', borderRadius: '8px',
+                                    border: '1px solid rgba(99,102,241,0.3)',
+                                    background: playing ? 'rgba(99,102,241,0.18)' : 'rgba(99,102,241,0.08)',
+                                    color: '#a5b4fc', fontSize: '12px', fontWeight: 600,
+                                    cursor: playing ? 'default' : 'pointer', transition: 'all 0.15s',
+                                }}
+                            >
+                                <Play size={12} />
+                                {playing ? 'Đang phát...' : 'Nghe mẫu'}
+                            </button>
                         </div>
-                        <ul style={{ margin: 0, paddingLeft: '20px' }}>
-                            {result.improvements.map((s, i) => (
-                                <li key={i} style={{ fontSize: '13px', color: '#fcd34d', lineHeight: 1.7 }}>{s}</li>
-                            ))}
-                        </ul>
+                        <div style={{
+                            padding: '14px 18px', borderRadius: '10px',
+                            background: 'rgba(99,102,241,0.06)', border: '1px solid rgba(99,102,241,0.2)',
+                            fontSize: '15px', color: '#e2e8f0', lineHeight: 1.8, fontStyle: 'italic',
+                        }}>
+                            "{result.modelAnswer}"
+                        </div>
                     </div>
                 )}
             </div>
         </motion.div>
     )
+}
+
+export default function FeedbackCard({ result, type }: Props) {
+    if (type === 'speaking') return <SpeakingResult result={result} />
+    return <WritingResult result={result} />
 }
