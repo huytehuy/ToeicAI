@@ -89,12 +89,17 @@ export async function evaluateSpeaking(
     apiKey: string,
     transcript: string,
     partName: string,
-    taskDescription: string
+    taskDescription: string,
+    context?: string,    // For Q8-10: the schedule/document
+    question?: string   // For Q8-10: the specific sub-question
 ): Promise<EvaluationResult> {
+    const contextInfo = context ? `\n\nSupporting Document/Context:\n${context}` : ''
+    const questionInfo = question ? `\n\nSpecific Question to answer:\n"${question}"` : ''
+
     const prompt = `You are a TOEIC Speaking examiner. Evaluate the spoken response below.
 
 Task: ${partName}
-Task description: ${taskDescription}
+Task description: ${taskDescription}${contextInfo}${questionInfo}
 
 Spoken transcript:
 "${transcript}"
@@ -103,12 +108,18 @@ Your job:
 1. Estimate accuracy as a percentage (0-100). Consider completeness, relevance, and naturalness.
 2. Write a short ideal model answer (1-4 sentences) a high-scoring candidate would give. Write in natural English.
 3. List words from the transcript that were clearly mispronounced or incorrect (lowercase, no punctuation). Empty array if none.
+4. Write 1-2 sentence overall feedback in Vietnamese.
+5. List up to 2 strengths in Vietnamese (short bullets). Empty array if none.
+6. List up to 2 improvements in Vietnamese (short bullets).
 
 Return ONLY valid JSON:
 {
   "accuracy": <0-100>,
   "modelAnswer": "<ideal sample answer in English>",
-  "wordErrors": ["<word1>", "<word2>"]
+  "wordErrors": ["<word1>", "<word2>"],
+  "feedback": "<overall feedback in Vietnamese>",
+  "strengths": ["<strength 1>", "<strength 2>"],
+  "improvements": ["<improvement 1>", "<improvement 2>"]
 }`
 
     const text = await callGemini(apiKey, prompt)
@@ -120,9 +131,9 @@ Return ONLY valid JSON:
             accuracy: parsed.accuracy ?? 0,
             modelAnswer: parsed.modelAnswer ?? '',
             wordErrors: parsed.wordErrors ?? [],
-            feedback: '',
-            strengths: [],
-            improvements: [],
+            feedback: parsed.feedback ?? '',
+            strengths: parsed.strengths ?? [],
+            improvements: parsed.improvements ?? [],
         } as EvaluationResult
     } catch {
         return {
@@ -202,7 +213,9 @@ export type ToeicTaskType =
     | 'opinion_essay'       // Writing Q8
 
 export interface GeneratedQuestion {
-    context: string         // Main content (passage / email / table / question)
+    context: string         // Main content (passage / email / passage)
+    document?: string       // Specific for Q8-10: The schedule/data in MD table format
+    questions?: string[]    // Specific for Q8-10: Array of 3 questions
     prompt?: string         // Instruction shown above the context
     imageTopic?: string     // For picture-based tasks
     keywords?: string       // For write_sentence: "WORD1 / WORD2"
@@ -223,9 +236,11 @@ Return JSON: {
   "context": "Introduction: Imagine...\\n\\nQuestion 5: <15s question>\\nQuestion 6: <15s question>\\nQuestion 7: <30s question>"
 }`,
 
-    respond_with_info: `Generate a TOEIC Speaking Question 8-10 (Respond using Info) document and questions.
+    respond_with_info: `Generate a TOEIC Speaking Question 8-10 set. 
+Requirement: The document MUST be a MARKDOWN TABLE (Schedule, Agenda, or Flight list).
 Return JSON: {
-  "context": "<formatted text document/schedule/agenda>\\n\\nQuestion 8: <factual question>\\nQuestion 9: <factual question>\\nQuestion 10: <factual question>"
+  "document": "| Time | Event | Location |\\n|---|---|---|\\n| 09:00 | Registration | Lobby |\\n...",
+  "questions": ["Question 8 text", "Question 9 text", "Question 10 text"]
 }`,
 
     express_opinion: `Generate a TOEIC Speaking Question 11 (Express an Opinion) prompt.
@@ -263,6 +278,8 @@ export async function generateToeicQuestion(
     const json = parseJsonFromText(text)
     return {
         context: json.context ?? '',
+        document: json.document,
+        questions: json.questions,
         prompt: json.prompt,
         imageTopic: json.imageTopic,
         keywords: json.keywords,

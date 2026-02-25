@@ -9,6 +9,50 @@ import ImageGenPanel from '../components/ImageGenPanel'
 import QuestionGenButton from '../components/QuestionGenButton'
 import type { ToeicTaskType } from '../services/gemini'
 
+// ── Markdown Table Component ────────────────────────────────────────────────
+function MarkdownTable({ content, color }: { content: string; color: string }) {
+    if (!content.includes('|')) {
+        return <div style={{ whiteSpace: 'pre-line' }}>{content}</div>
+    }
+
+    const lines = content.trim().split('\n').filter(l => l.trim())
+    const rows = lines.filter(l => l.includes('|') && !l.includes('---'))
+
+    if (rows.length === 0) return <div style={{ whiteSpace: 'pre-line' }}>{content}</div>
+
+    const parsedRows = rows.map(row =>
+        row.split('|').filter((_, i, arr) => i > 0 && i < arr.length - 1).map(c => c.trim())
+    )
+
+    return (
+        <div style={{
+            overflowX: 'auto',
+            borderRadius: '8px',
+            border: `1px solid ${color}25`,
+            background: 'rgba(0,0,0,0.2)'
+        }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+                <thead>
+                    <tr style={{ background: `${color}15`, borderBottom: `1px solid ${color}30` }}>
+                        {parsedRows[0].map((cell, i) => (
+                            <th key={i} style={{ padding: '12px', textAlign: 'left', color: color, fontWeight: 700 }}>{cell}</th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {parsedRows.slice(1).map((row, i) => (
+                        <tr key={i} style={{ borderBottom: i === parsedRows.length - 2 ? 'none' : '1px solid rgba(255,255,255,0.05)' }}>
+                            {row.map((cell, j) => (
+                                <td key={j} style={{ padding: '10px 12px', color: '#e2e8f0' }}>{cell}</td>
+                            ))}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    )
+}
+
 // ── TOEIC Speaking: 11 questions ─────────────────────────────────────────────
 const speakingGroups = [
     {
@@ -106,6 +150,12 @@ export default function Speaking() {
     // Ref-based in-flight tracker — survives React StrictMode double-invoke
     const generatingQRef = useRef<Set<string>>(new Set())
     const [generatingQ, setGeneratingQ] = useState<Set<string>>(new Set()) // UI-only mirror
+    // Cache generated images so switching questions doesn't re-generate
+    const [imageCache, setImageCache] = useState<Record<string, string>>({})
+    // For Q8-10: track whether the shared document is shown or hidden
+    const [showContextMap, setShowContextMap] = useState<Record<string, boolean>>({ q8_10: true })
+    // For Q8-10: track whether the question is revealed
+    const [showQuestionMap, setShowQuestionMap] = useState<Record<string, boolean>>({})
 
     const recognitionRef = useRef<any>(null)
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -117,12 +167,28 @@ export default function Speaking() {
     const sampleIdx = sampleIdxMap[`${openGroup}-${currentQIdx}`] ?? 0
     const resultKey = `${openGroup}-${currentQIdx}-${sampleIdx}`
     const dynKey = `${openGroup}-${currentQIdx}`
-    const dyn = dynamicQ[dynKey]  // dynamic override if generated
+    // For q8_10: all 3 questions share ONE document — always read context from qIdx=0
+    const contextDynKey = openGroup === 'q8_10' ? `${openGroup}-0` : dynKey
+    const dyn = dynamicQ[dynKey]         // per-question dynamic data
+    const contextDyn = dynamicQ[contextDynKey]  // shared context source
 
     // Resolved content (dynamic overrides static)
-    const resolvedContext = dyn?.context ?? (currentQ as any)?.context ?? ''
-    const resolvedPrompt = dyn?.prompt ?? (currentQ as any)?.prompt ?? ''
-    const resolvedImageTopic = dyn?.imageTopic ?? (currentQ as any)?.defaultImageTopic ?? ''
+    const resolvedContext = contextDyn?.document ?? contextDyn?.context ?? dyn?.context ?? (currentQ as any)?.context ?? ''
+    const resolvedPrompt = contextDyn?.prompt ?? dyn?.prompt ?? (currentQ as any)?.prompt ?? ''
+    const resolvedImageTopic = contextDyn?.imageTopic ?? dyn?.imageTopic ?? (currentQ as any)?.defaultImageTopic ?? ''
+
+    // For q8_10: extract the specific sub-question text (Q8/Q9/Q10) from the shared context
+    const resolvedQuestionText = openGroup === 'q8_10'
+        ? (contextDyn?.questions?.[currentQIdx] ?? '')
+        : ''
+
+    const speakQuestion = () => {
+        if (!resolvedQuestionText) return
+        speechSynthesis.cancel()
+        const utt = new SpeechSynthesisUtterance(resolvedQuestionText)
+        utt.lang = 'en-US'; utt.rate = 0.9
+        speechSynthesis.speak(utt)
+    }
 
     // ── Auto-generate ALL questions in the group in parallel on group open ────────
     useEffect(() => {
@@ -132,11 +198,15 @@ export default function Speaking() {
         if (!group) return
         const taskType = groupTaskTypes[openGroup]
         if (!taskType) return
-        // Fire one API call per question slot, all in parallel
-        group.questions.forEach((_, qIdx) => {
+        // For q8_10: only generate ONE shared document (for qIdx=0). Q9 & Q10 reuse it.
+        // For all other groups: generate one per question slot, all in parallel.
+        const slotsToGenerate = openGroup === 'q8_10'
+            ? [0]
+            : group.questions.map((_, i) => i)
+        slotsToGenerate.forEach((qIdx) => {
             const key = `${openGroup}-${qIdx}`
-            if (dynamicQ[key]) return               // already generated
-            if (generatingQRef.current.has(key)) return  // already in-flight
+            if (dynamicQ[key]) return
+            if (generatingQRef.current.has(key)) return
             generatingQRef.current.add(key)
             setGeneratingQ(new Set(generatingQRef.current))
             generateToeicQuestion(apiKey, taskType)
@@ -171,7 +241,17 @@ export default function Speaking() {
         setError('')
         try {
             if (!apiKey) throw new Error('Vui lòng nhập API Key trong Settings.')
-            const res = await evaluateSpeaking(apiKey, text, currentQ?.taskDesc || '', 'speaking')
+
+            // Pass context and specific question for accurate scoring
+            const res = await evaluateSpeaking(
+                apiKey,
+                text,
+                currentGroup?.label || 'Speaking',
+                currentQ?.taskDesc || 'speaking',
+                resolvedContext,
+                resolvedQuestionText
+            )
+
             setResults(prev => {
                 const next = { ...prev, [resultKey]: res }
                 try { localStorage.setItem('toeic-speaking-results', JSON.stringify(next)) } catch { }
@@ -396,6 +476,8 @@ export default function Speaking() {
                                                                 triggerTopic={resolvedImageTopic}
                                                                 hideTopic={true}
                                                                 color={group.color}
+                                                                cachedUrl={imageCache[dynKey] ?? null}
+                                                                onUrlGenerated={url => setImageCache(prev => ({ ...prev, [dynKey]: url }))}
                                                             />
                                                             <div style={{ color: '#64748b', fontSize: '13px', marginTop: '4px' }}>
                                                                 {resolvedPrompt}
@@ -427,7 +509,7 @@ export default function Speaking() {
                                                             }}
                                                         />
                                                     </div>
-                                                    {generatingQ.has(dynKey) ? (
+                                                    {generatingQ.has(contextDynKey) ? (
                                                         <div style={{ marginTop: '4px' }}>
                                                             <div className="skeleton-pulse" style={{ height: '13px', borderRadius: '6px', background: 'rgba(255,255,255,0.08)', marginBottom: '8px', width: '75%' }} />
                                                             <div className="skeleton-pulse" style={{ height: '13px', borderRadius: '6px', background: 'rgba(255,255,255,0.06)', marginBottom: '8px', width: '90%' }} />
@@ -439,13 +521,85 @@ export default function Speaking() {
                                                                 <div style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '10px' }}>{resolvedPrompt}</div>
                                                             )}
                                                             {resolvedContext && (
-                                                                <div style={{
-                                                                    padding: '14px', borderRadius: '8px',
-                                                                    background: 'rgba(0,0,0,0.25)',
-                                                                    fontSize: '14px', color: '#e2e8f0',
-                                                                    lineHeight: 1.75, whiteSpace: 'pre-line',
-                                                                    fontFamily: group.id === 'q8_10' ? 'monospace' : 'Inter',
-                                                                }}>{resolvedContext}</div>
+                                                                group.id === 'q8_10' ? (
+                                                                    // Q8-10: Schedule first, then hidden question
+                                                                    <div>
+                                                                        {/* 1. The Schedule (Visible by default) */}
+                                                                        <div style={{ marginBottom: '20px' }}>
+                                                                            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 700, textTransform: 'uppercase', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                                                📄 Lịch trình / Tài liệu
+                                                                            </div>
+                                                                            <MarkdownTable content={resolvedContext} color={group.color} />
+                                                                        </div>
+
+                                                                        {/* 2. Questions Section */}
+                                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                                                            {/* A. Listen Button (Main action) */}
+                                                                            <div style={{ display: 'flex', gap: '10px' }}>
+                                                                                <button
+                                                                                    onClick={speakQuestion}
+                                                                                    style={{
+                                                                                        flex: 1,
+                                                                                        padding: '14px', borderRadius: '12px',
+                                                                                        background: `${group.color}15`,
+                                                                                        border: `1px solid ${group.color}35`,
+                                                                                        color: group.color, fontWeight: 700, fontSize: '14px',
+                                                                                        cursor: 'pointer', transition: 'all 0.2s',
+                                                                                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px'
+                                                                                    }}
+                                                                                    onMouseEnter={e => { (e.target as HTMLElement).style.background = `${group.color}25` }}
+                                                                                    onMouseLeave={e => { (e.target as HTMLElement).style.background = `${group.color}15` }}
+                                                                                >
+                                                                                    <Play size={18} fill={group.color} /> Nghe câu hỏi {currentQ?.qNum}
+                                                                                </button>
+
+                                                                                {!showQuestionMap[resultKey] && (
+                                                                                    <button
+                                                                                        onClick={() => setShowQuestionMap(prev => ({ ...prev, [resultKey]: true }))}
+                                                                                        style={{
+                                                                                            padding: '14px 20px', borderRadius: '12px',
+                                                                                            background: 'rgba(255,255,255,0.04)',
+                                                                                            border: '1px solid rgba(255,255,255,0.1)',
+                                                                                            color: '#94a3b8', fontWeight: 600, fontSize: '13px',
+                                                                                            cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px'
+                                                                                        }}
+                                                                                    >
+                                                                                        Hiện chữ
+                                                                                    </button>
+                                                                                )}
+                                                                            </div>
+
+                                                                            {/* B. Revealed Text */}
+                                                                            {showQuestionMap[resultKey] && (
+                                                                                <div style={{
+                                                                                    padding: '16px', borderRadius: '12px',
+                                                                                    background: 'rgba(0,0,0,0.25)',
+                                                                                    border: `1px solid rgba(255,255,255,0.1)`,
+                                                                                    animation: 'fadeIn 0.3s ease-out'
+                                                                                }}>
+                                                                                    <div style={{ fontSize: '15px', color: '#e2e8f0', fontWeight: 500, lineHeight: 1.6 }}>
+                                                                                        <span style={{ fontSize: '11px', color: group.color, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>
+                                                                                            Câu hỏi {currentQ?.qNum} (Text)
+                                                                                        </span>
+                                                                                        {resolvedQuestionText}
+                                                                                    </div>
+                                                                                </div>
+                                                                            )}
+                                                                        </div>
+
+                                                                        <style>{`
+                                                                            @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+                                                                        `}</style>
+                                                                    </div>
+                                                                ) : (
+                                                                    <div style={{
+                                                                        padding: '14px', borderRadius: '8px',
+                                                                        background: 'rgba(0,0,0,0.25)',
+                                                                        fontSize: '14px', color: '#e2e8f0',
+                                                                        lineHeight: 1.75, whiteSpace: 'pre-line',
+                                                                        fontFamily: 'Inter',
+                                                                    }}>{resolvedContext}</div>
+                                                                )
                                                             )}
                                                         </>
                                                     )}

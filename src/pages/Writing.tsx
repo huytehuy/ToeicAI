@@ -86,6 +86,8 @@ export default function Writing() {
     const [sampleIdxMap, setSampleIdxMap] = useState<Record<string, number>>({})
     const generatingQRef = useRef<Set<string>>(new Set())
     const [generatingQ, setGeneratingQ] = useState<Set<string>>(new Set()) // UI-only mirror
+    // Cache generated images by dynKey so switching questions doesn't re-generate
+    const [imageCache, setImageCache] = useState<Record<string, string>>({})
 
     const currentGroup = writingGroups.find(g => g.id === openGroup)
     const currentQ = currentGroup?.questions[activeQIdx]
@@ -346,6 +348,8 @@ export default function Writing() {
                                                                     triggerTopic={resolvedImageTopic}
                                                                     hideTopic={true}
                                                                     color={group.color}
+                                                                    cachedUrl={imageCache[dynKey] ?? null}
+                                                                    onUrlGenerated={url => setImageCache(prev => ({ ...prev, [dynKey]: url }))}
                                                                 />
                                                             </div>
                                                         )}

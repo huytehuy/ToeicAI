@@ -83,7 +83,41 @@ function SpeakingResult({ result }: { result: EvaluationResult }) {
                 </div>
             </div>
 
-            {/* Model answer */}
+            {/* Feedback + Strengths + Improvements */}
+            {(result.feedback || (result.strengths && result.strengths.length > 0) || (result.improvements && result.improvements.length > 0)) && (
+                <div style={{ padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: '14px', borderBottom: result.modelAnswer ? '1px solid rgba(255,255,255,0.06)' : 'none' }}>
+                    {result.feedback && (
+                        <div style={{ fontSize: '14px', color: '#94a3b8', lineHeight: 1.6 }}>
+                            💬 {result.feedback}
+                        </div>
+                    )}
+                    {result.strengths && result.strengths.length > 0 && (
+                        <div>
+                            <div style={{ fontSize: '11px', color: '#475569', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
+                                ✅ Điểm mạnh
+                            </div>
+                            <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                {result.strengths.map((s, i) => (
+                                    <li key={i} style={{ fontSize: '13px', color: '#6ee7b7', lineHeight: 1.6 }}>{s}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    {result.improvements && result.improvements.length > 0 && (
+                        <div>
+                            <div style={{ fontSize: '11px', color: '#475569', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
+                                📈 Cần cải thiện
+                            </div>
+                            <ul style={{ margin: 0, paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                                {result.improvements.map((imp, i) => (
+                                    <li key={i} style={{ fontSize: '13px', color: '#fcd34d', lineHeight: 1.6 }}>{imp}</li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                </div>
+            )}
+
             {result.modelAnswer && (
                 <div style={{ padding: '20px 24px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>

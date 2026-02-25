@@ -11,6 +11,10 @@ interface Props {
     hideTopic?: boolean
     /** When this value changes (non-empty), auto-trigger image generation */
     triggerTopic?: string
+    /** Pre-cached image URL — if provided, skip API call and show this directly */
+    cachedUrl?: string | null
+    /** Called when a new image is generated, so parent can cache it */
+    onUrlGenerated?: (url: string) => void
 }
 
 export default function ImageGenPanel({
@@ -18,10 +22,13 @@ export default function ImageGenPanel({
     color = '#8b5cf6',
     hideTopic = false,
     triggerTopic,
+    cachedUrl,
+    onUrlGenerated,
 }: Props) {
     const { apiKey } = useApp()
     const [topic, setTopic] = useState(defaultTopic)
-    const [imageUrl, setImageUrl] = useState<string | null>(null)
+    // Initialize from cachedUrl so switching back to a question reuses the existing image
+    const [imageUrl, setImageUrl] = useState<string | null>(cachedUrl ?? null)
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState('')
     const prevTriggerRef = useRef<string | undefined>(undefined)
@@ -42,6 +49,7 @@ export default function ImageGenPanel({
                 `Style: high quality, professional, clear lighting, no text or watermarks.`
             const url = await generateImage(apiKey, fullPrompt)
             setImageUrl(url)
+            onUrlGenerated?.(url)
         } catch (e: any) {
             setError(e.message || 'Lỗi khi tạo ảnh.')
         } finally {
@@ -49,14 +57,22 @@ export default function ImageGenPanel({
         }
     }, [apiKey])
 
-    // Auto-generate when triggerTopic changes — but ONLY if no image exists yet
+    // Sync cachedUrl into local state if parent provides one after mount
+    useEffect(() => {
+        if (cachedUrl && !imageUrl) {
+            setImageUrl(cachedUrl)
+        }
+    }, [cachedUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Auto-generate when triggerTopic changes — but ONLY if no image exists yet (including cache)
     useEffect(() => {
         if (triggerTopic && triggerTopic !== prevTriggerRef.current) {
             prevTriggerRef.current = triggerTopic
             setTopic(triggerTopic)
-            if (!imageUrl) generateWithTopic(triggerTopic)
+            // Skip generation if we already have a cached/generated image
+            if (!imageUrl && !cachedUrl) generateWithTopic(triggerTopic)
         }
-    }, [triggerTopic, generateWithTopic])
+    }, [triggerTopic, generateWithTopic]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleManualGenerate = () => generateWithTopic(topic)
 
