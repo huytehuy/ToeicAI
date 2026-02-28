@@ -160,6 +160,8 @@ export default function Speaking() {
     const recognitionRef = useRef<any>(null)
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
     const transcriptRef = useRef('')
+    const [manualMode, setManualMode] = useState(false)
+    const [manualText, setManualText] = useState('')
 
     const currentGroup = speakingGroups.find(g => g.id === openGroup)
     const currentQIdx = activeQ?.groupId === openGroup ? activeQ.qIdx : 0
@@ -236,7 +238,12 @@ export default function Speaking() {
     }, [])
 
     const submitEvaluation = useCallback(async (text: string) => {
-        if (!text.trim()) { setRecordingState('idle'); return }
+        if (!text.trim()) {
+            setError('⚠️ Không nhận được giọng nói. Hãy kiểm tra micro hoặc dùng chế độ nhập tay bên dưới.')
+            setManualMode(true)
+            setRecordingState('idle')
+            return
+        }
         setRecordingState('evaluating')
         setError('')
         try {
@@ -299,14 +306,43 @@ export default function Speaking() {
             rec.continuous = true; rec.interimResults = true; rec.lang = 'en-US'
             rec.onresult = (e: any) => {
                 let final = ''
+                let interim = ''
                 for (let i = 0; i < e.results.length; i++) {
-                    if (e.results[i].isFinal) final += e.results[i][0].transcript + ' '
+                    if (e.results[i].isFinal) {
+                        final += e.results[i][0].transcript + ' '
+                    } else {
+                        interim += e.results[i][0].transcript + ' '
+                    }
                 }
-                transcriptRef.current = final
-                setTranscript(final)
+                // Use final results if available, otherwise keep interim so we don't lose speech
+                const combined = final || interim
+                if (combined.trim()) {
+                    transcriptRef.current = combined
+                    setTranscript(combined)
+                }
             }
-            rec.start()
+            rec.onerror = (e: any) => {
+                console.error('SpeechRecognition error:', e.error)
+                if (e.error === 'not-allowed') {
+                    setError('🎤 Trình duyệt chưa cho phép sử dụng micro. Vui lòng cấp quyền micro hoặc dùng chế độ nhập tay.')
+                    setManualMode(true)
+                } else if (e.error === 'no-speech') {
+                    setError('🔇 Không phát hiện giọng nói. Hãy nói to hơn hoặc kiểm tra micro.')
+                } else if (e.error === 'audio-capture') {
+                    setError('🎤 Không tìm thấy micro. Hãy kiểm tra kết nối micro hoặc dùng chế độ nhập tay.')
+                    setManualMode(true)
+                }
+            }
+            try {
+                rec.start()
+            } catch (e) {
+                setError('🎤 Không thể khởi động ghi âm. Dùng chế độ nhập tay bên dưới.')
+                setManualMode(true)
+            }
             recognitionRef.current = rec
+        } else {
+            setError('⚠️ Trình duyệt không hỗ trợ nhận dạng giọng nói. Dùng chế độ nhập tay bên dưới.')
+            setManualMode(true)
         }
 
         // Countdown timer
@@ -326,12 +362,24 @@ export default function Speaking() {
         submitEvaluation(transcriptRef.current)
     }, [stopAll, submitEvaluation])
 
+    const manualSubmit = useCallback(() => {
+        if (!manualText.trim()) {
+            setError('⚠️ Vui lòng nhập câu trả lời trước khi đánh giá.')
+            return
+        }
+        setTranscript(manualText)
+        transcriptRef.current = manualText
+        submitEvaluation(manualText)
+    }, [manualText, submitEvaluation])
+
     const reset = () => {
         stopAll()
         setRecordingState('idle')
         setTranscript('')
         transcriptRef.current = ''
         setError('')
+        setManualMode(false)
+        setManualText('')
         // Clear this attempt's result so retry shows the recording UI
         setResults(prev => { const n = { ...prev }; delete n[resultKey]; return n })
     }
@@ -738,14 +786,50 @@ export default function Speaking() {
 
                                                     {/* Action buttons */}
                                                     {recordingState === 'idle' && (
-                                                        <button className="btn-primary" onClick={startRecording}
-                                                            style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
-                                                            {currentQ && currentQ.prepTime > 0 ? (
-                                                                <><Play size={15} />Bắt đầu ({currentQ.prepTime}s chuẩn bị)</>
-                                                            ) : (
-                                                                <><Mic size={15} />Bắt đầu ghi âm</>
+                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                                                            <button className="btn-primary" onClick={startRecording}
+                                                                style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
+                                                                {currentQ && currentQ.prepTime > 0 ? (
+                                                                    <><Play size={15} />Bắt đầu ({currentQ.prepTime}s chuẩn bị)</>
+                                                                ) : (
+                                                                    <><Mic size={15} />Bắt đầu ghi âm</>
+                                                                )}
+                                                            </button>
+
+                                                            {/* Manual text input fallback */}
+                                                            {manualMode && (
+                                                                <div style={{
+                                                                    padding: '16px', borderRadius: '12px',
+                                                                    background: 'rgba(255,255,255,0.03)',
+                                                                    border: '1px solid rgba(255,255,255,0.08)',
+                                                                }}>
+                                                                    <div style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                                                        ⌨️ Chế độ nhập tay
+                                                                    </div>
+                                                                    <textarea
+                                                                        value={manualText}
+                                                                        onChange={e => setManualText(e.target.value)}
+                                                                        placeholder={currentQ?.placeholder || 'Nhập câu trả lời bằng tiếng Anh...'}
+                                                                        style={{
+                                                                            width: '100%', minHeight: '80px', padding: '12px',
+                                                                            borderRadius: '8px', border: '1px solid rgba(255,255,255,0.1)',
+                                                                            background: 'rgba(0,0,0,0.2)', color: '#e2e8f0',
+                                                                            fontSize: '14px', fontFamily: 'Inter', resize: 'vertical',
+                                                                            outline: 'none',
+                                                                        }}
+                                                                        onFocus={e => (e.target as HTMLElement).style.borderColor = `${group.color}60`}
+                                                                        onBlur={e => (e.target as HTMLElement).style.borderColor = 'rgba(255,255,255,0.1)'}
+                                                                    />
+                                                                    <button
+                                                                        onClick={manualSubmit}
+                                                                        className="btn-primary"
+                                                                        style={{ marginTop: '10px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                                                                    >
+                                                                        📝 Đánh giá câu trả lời
+                                                                    </button>
+                                                                </div>
                                                             )}
-                                                        </button>
+                                                        </div>
                                                     )}
                                                     {recordingState === 'recording' && (
                                                         <button onClick={stopRecording}
